@@ -410,21 +410,98 @@ def header_layout(seg_z, vseg, hseg, centers, y_lo, y_hi):
                     cell[2] = 'NAME'
                 else:
                     cell[2] = 'NAME' if prev_has_named else 'TITLE'
+    # 坑164：跨列的**纯表头标签**行（2 册「名称及型号」跨 5 列、11 册「型号规格」
+    # 跨 3 列）是列标题「名称和型号」，不是子目名。它会被当名称前缀拼进去，
+    # 得到「名称及型号洗涤塔,XT-90」。判据 = 纯标签 + 下一行该列范围内有含中文
+    # 的**实质名称**（1-1335 的「型号规格」下面是 FL-50/200 纯规格，那是参数名
+    # 带取值，属名称，不能删——故必须看下一行是不是实质文字）。
+    for k in range(len(lines) - 1):
+        cur_cells = lines[k][1]
+        nxt_cells = lines[k + 1][1]
+        nxt_by_col = {}
+        for c2, t2, p2 in nxt_cells:
+            for cc in c2:
+                nxt_by_col.setdefault(cc, []).append(t2)
+        for cell in cur_cells:
+            c, t, p = cell
+            if p or len(c) < 2 or not _hdr_only(t):
+                continue
+            below = ''.join(''.join(nxt_by_col.get(cc, [])) for cc in c)
+            if re.search(r'[\u4e00-\u9fff]', below) and not _hdr_only(below):
+                cell[2] = 'TITLE'
+    # 坑164：表头**最后一行**若是「单位行」，它是原书的真实计量单位，不是名称
+    # 末层。原书「计量单位：见表」只是指路语，线上不能翻书，必须把这些单位
+    # 摘出来回填 unit（否则造价端看到「见表」无法套价）。
+    # 判据（三条同时满足，宁漏不错）：
+    #   ① 覆盖全部列 —— 单位行是这一层的最后一行，必然铺满；
+    #   ② 行内没有**非单位的档位格** —— 有档位说明这是「规格取值行」而非单位行
+    #      （实测 15 册 p39「砍挖灌木丛|10m2」：第 0 列「丛」是名称末字、第 1 列
+    #      10m2 是档位；9 册 p108 同构。把「丛」当单位会丢字）。反过来 2 册 p227
+    #      「组|吨」这一行，跨列的「组」被标了档位但它是单位，故档位格本身若
+    #      是纯单位词则不算冲突。
+    #   ③ 每格都是纯单位词 —— 含中文的名称不会命中。
+    # 满足时整行标 UNIT；单格跨全部列也算（2 册 p163「台」横跨 4 列）。
+    allw2 = set(range(len(centers)))
+    if len(lines) >= 2:
+        _last = lines[-1][1]
+        _cov = set()
+        for c, _t, _p in _last:
+            _cov |= set(c)
+        _bad_preset = any(p is True and not UNIT_CELL_RE.match(t.strip())
+                          for _c, t, p in _last)
+        if _cov == allw2 and not _bad_preset \
+                and all(UNIT_CELL_RE.match(t.strip()) for _c, t, _p in _last):
+            for cell in _last:
+                cell[2] = 'UNIT'
     return lines, nfrag
 
 SPECLIKE_RE = re.compile(r'^[\d.\ue788φΦøØ\s/]+(?:[A-Za-z/]+)?[\d.\s/]*$')
+
+# 坑164：原书「计量单位：见表」的表格，把**真实单位按列分开印在表头最后一行**
+# （2 册 p564：台/组/套/台；3 册 p192：100m/t/100m）。这一行是单位，不是名称
+# 末层——当名称拼进去会得到「名称及型号洗涤塔,XT-90台」，而 unit 字段照录
+# 「见表」，造价端根本无法套价（见表 = 让人去翻书，线上不能翻）。
+# 判据必须严：单位词的乘数前缀只允许 1/10/100/1000（「20m」是档位不是单位），
+# 且该行要**铺满全部列**、位于表头最后一行（后面再无名称层）。
+_UNIT_ATOM = (r'(?:台|套|组|个|根|座|只|副|块|件|张|榀|片|条|处|束|对|次|点'
+              r'|户|栋|系统|面|支|樘|串|节|m3|m2|m|km|kg|t|吨|工日|台班|天|d)')
+UNIT_CELL_RE = re.compile(r'^(?:1|10|100|1000)?' + _UNIT_ATOM
+                          + r'(?:[·./](?:天|d|台|km|m|组|工日))?$')
+
+def _hdr_only(txt):
+    """判断一个单元格文字是否**只是表头标签**（可含「及/和/与」等连接字）。
+
+    11 册「名称及型号」、2 册「型号规格」这类跨列标题会被当成名称前缀——它
+    是列标题「名称和型号」，不是子目名。判据：剔除全部 HDR_LABELS 词与连接字
+    后为空 → 纯标签。带实质内容的（「规格材组合柱截面积(m2)」剔除「规格」后
+    还剩「材组合柱截面积」）不算。坑164。
+    """
+    u = txt.replace(' ', '')
+    for w in sorted(HDR_LABELS, key=len, reverse=True):
+        u = u.replace(w, '')
+    u = re.sub(r'[及和与、，,/]', '', u)
+    return not u.strip()
 
 def header_names(lines, ncol):
     """按层级树把表头行解析成每列名称。
 
     - 覆盖所有列的单元格 = 类型名，只作前缀（避免 6 个列重复拼接）；
     - 档位（is_preset=True）与列标题（'TITLE'）不进名称；
+    - 'UNIT'（分列单位行，坑164）不进名称，单列返回用于回填 unit；
     - 其余单元格文字按出现顺序拼成该列名称。
+
+    返回 (names, units)：units[c] 为该列原书分列印出的真实单位（无则空串）。
     """
     allcols = tuple(range(ncol))
     names = [''] * ncol
+    units = [''] * ncol
     for _y, cells in lines:
         for cols, txt, is_preset in cells:
+            if is_preset == 'UNIT':
+                for c in cols:
+                    if c < ncol and not units[c] and txt.strip():
+                        units[c] = txt.strip()
+                continue
             if is_preset is True or is_preset == 'TITLE':
                 continue
             if cols == allcols:
@@ -434,7 +511,7 @@ def header_names(lines, ncol):
                 continue
             for c in cols:
                 names[c] = (names[c] + txt).strip()
-    return names
+    return names, units
 
 def split_joined(x, t, centers):
     """列距过窄时相邻列数值粘成一串（如 3856.168944.00...）。
@@ -603,7 +680,8 @@ def parse_pdf(pdf_path, p0=1, p1=None):
                     vseg, hseg, centers, y0 + 1.0, y_hdr_end - 0.5)
             # 表头 → 每列名称（层级树：全列共有的作前缀，部分列的文字作区分项，
             # 规格档数字在无区分文字时不进名称）。见 header_names 的说明。
-            hdr_names = header_names(hdr_lines, ncol) if hdr_n else [''] * ncol
+            hdr_names, hdr_units = (header_names(hdr_lines, ncol) if hdr_n
+                                    else ([''] * ncol, [''] * ncol))
             for yj, _xj, cj, cjz in seg:
                 if yj == y0:
                     continue
@@ -946,7 +1024,13 @@ def parse_pdf(pdf_path, p0=1, p1=None):
                             existing.add(k)
                 else:
                     by_code[code] = {
-                        'code': code, 'bill_code': bill[c], 'name': name, 'unit': unit,
+                        'code': code, 'bill_code': bill[c],
+                        'name': name,
+                        # 坑164：原书写「计量单位：见表」时，真实单位分列印在
+                        # 表头最后一行。有分列单位就用它（造价端要能直接套价，
+                        # 「见表」等于让人翻书，线上翻不了）；没有则照录标签值。
+                        'unit': (hdr_units[c] if c < len(hdr_units) and hdr_units[c]
+                                 else unit),
                         'page': pnum, 'chapter': int(code.split('-')[0]),
                         'fees': fee, 'details': det,
                     }
