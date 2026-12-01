@@ -1,7 +1,7 @@
 ---
 name: md-quota-extract
 description: 官方定额 PDF → Markdown → 结构化定额库（SQLite + 前端成果库 + 九门门控）的确定性提取管线。适用于只有官方 PDF（含水印扫描版）、拿不到 Word/docx 源的定额、消耗量标准、计价规范类文档。基准卷：辽宁2024《绿色建筑工程定额》269 页全链验证（487 子目/九门全绿/字节级复现/P1 官方原版取证 487/487）。触发词：PDF 转 markdown、md 定额提取、PDF→md→定额库、无 docx 源定额结构化、绿色建筑式提取、md 源管线。
-version: 1.27.8
+version: 1.27.10
 ---
 
 # md-quota-extract：定额 PDF → md → 结构化库 确定性提取管线
@@ -77,6 +77,8 @@ nowm.pdf ──(0) convert_pdf_to_md ──> source.md [页锚 Pn]
 
 预检 → 换参+守卫 → 转换层标定（字号/水印/页码三件）→ 阶段 1-2 自测（单章先验证再放大）→
 阶段 5-10 → 门控闭环 → 交付报告 → 按 `references/iteration-protocol.md` 强制回写本 skill。
+
+**目录层/条文层不可后置（v1.27.10 北京 66 册实证）**：阶段 7（parse_desc → toc + desc_rules）与门 6/7 是九门组成部分。章名占位「第N章」、总说明/册说明/章说明/计算规则缺失、原书说明页未解释，都是未完成，不能以「业务口径待定」为由留到下一轮。全册逐页分类 toc/title_page/desc/quota/blank，零未解释；节对账按 (章, 节序)，目录简称差异留痕、节名以忠实层 section_title 为准；目录层/条文层产物与门控须随站点库一起回流私有仓。
 
 **子目表类卷另加两项必检**（v1.27.7–8 实证，缺一项就是可复现的坏库）：
 - **名称质量扫描**：`empty / trailer / vertical / hdrword` 四指标全库出数即修，指标升高必须回

@@ -1282,3 +1282,11 @@ B2 的 5 条是 01 房建 p358「第四节 块料楼地面」：p356/357 上一�
 **坑 176（2026-12-01，北京 bj 回流核销）check_backflow 三处不适配虚拟卷**：① B 层按源码字面量正则反查 VOLUME_META——北京 66 卷是 module-level 动态 setdefault（键从 `_site_volumes.json` 展开），正则必红；改按 `build_registry()` 数据事实判据（所有卷型通吃）。② C 层 db 路径只拼 `out/<db>`——北京在 `out/site/<key>.db`，`db_local=None` 直接 TypeError；候选加 `out/site`。③ D 层 book_name 回退关键词只有「计价依据/定额/费用标准」——北京「消耗量标准/概算」全漏判；补词。另：66 虚拟卷共用一条合并 CHANGELOG 条目，A 层单卷 key 逐字查必红，按卷族关键词命中（与辽宁老卷回退同类）。
 
 **坑 177（2026-12-01，北京 66 卷协同上线）协同脚本 errors 阻断注册表 + label 全称纪律**：服务器 `quota-volumes-sync.js` 只有在 `report.errors.length===0` 时才写 `sp-quota/volumes.json`——老卷 `ln17`/`gd18` 大 blob 拉取偶发 `undefined`（`Buffer.from` 报 first argument must be string）会让**整批**注册表更新失败，即使新卷 66 个 db 已全部 sha 门禁通过落盘。紧急处置：从本地权威 `.volumes_repo/volumes.json` scp 覆盖 + `systemctl restart metal-backend`；根治应把"写入注册表"与"单卷拉取失败"解耦（只对 need=true 且拉取失败的卷阻断）。另：北京 2025 概算卷 `book` 是短名（01房建），registry label 必须补「概算消耗量标准」才过线上 book_name 全称判据（坑46），否则 22 卷 book_name 异常。
+
+**坑 178（2026-12-02，北京 66 册）阶段 7 被当作「浏览体验可选层」**：北京 66 卷只做到子目/消耗量（阶段 1–2），目录页、总说明/册说明/章说明/工程量计算规则不在定额表格页扫描范围就被后置；469 章 `chapters.name` 全是「第N章」占位，旧 full.json 里 4 008 个 `DESC_PAGE` issue 页长期未解释。纪律：`md-quota-extract` 阶段 7 与门 6/7 是九门组成部分，**章名占位=未完成**；页面类型要对每一页给出归类（toc/title_page/desc/quota/blank），零未解释才算交付，不能用「业务口径待定」当挡箭牌。
+
+**坑 179（2026-12-02，北京 66 册）目录续页与跨行标题**：目录首印页含「目录」+点线，续页只重印点线不重印标题——只按 is_toc_page 取首页会丢 90% 目录行。标题/页码/点线常分三行（`第一节` / `高架钢结构` / `(183)` / `……`），必须：点线连续性吃全目录页、纯页码行回填前一条 buf、节号行与名称行合并、点线在入库前剥掉。节对账按 **(章, 节序)**，不能按字符串全等——原书目录用简称（第一节木屋架 vs 正文第一节木屋架、檩条），本轮 456 处异名 + 9 处目录漏列，差异留痕、节名以忠实层 `section_title` 为准补进 sections 表。
+
+**坑 180（2026-12-02，北京站点）`book[:4]` 匹配 PDF = 源锚定静默错卷**：概算 22 册里 03 安装五册册名共享前四字，旧 `find_pdf()` 把五册全指到「03安装第一册.pdf」，产物看似正常、sha 全错。判据：按完整册名精确取 PDF，找不到直接硬失败；跨卷复用路径匹配前先核对册名唯一性。
+
+**坑 181（2026-12-02，北京平台）说明层只做定点 UPDATE + 专属表**：平台子目挂向量表，改章名不能删库重灌。`quota_chapters` 按 (library_id, chapter_no) 定点 UPDATE；总说明/册说明/发布通知入 `quota_general_descriptions`，章说明/规则入 `quota_chapter_descriptions`（唯一键 library_id+item_id，按库清空后 INSERT 可幂等）。线上门禁不能只比条数：必须加「条文逐字回读」一环（书→库闭环，坑 147 同精神）；比较前把 DB 文本里的换行归一，且抽样 item_id 与期望取样顺序必须同源。
