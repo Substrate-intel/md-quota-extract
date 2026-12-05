@@ -1,7 +1,7 @@
 ---
 name: md-quota-extract
 description: 官方定额 PDF → Markdown → 结构化定额库（SQLite + 前端成果库 + 九门门控）的确定性提取管线。适用于只有官方 PDF（含水印扫描版）、拿不到 Word/docx 源的定额、消耗量标准、计价规范类文档。基准卷：辽宁2024《绿色建筑工程定额》269 页全链验证（487 子目/九门全绿/字节级复现/P1 官方原版取证 487/487）。触发词：PDF 转 markdown、md 定额提取、PDF→md→定额库、无 docx 源定额结构化、绿色建筑式提取、md 源管线。
-version: 1.27.21
+version: 1.27.22
 ---
 
 # md-quota-extract：定额 PDF → md → 结构化库 确定性提取管线
@@ -220,6 +220,15 @@ nowm.pdf ──(0) convert_pdf_to_md ──> source.md [页锚 Pn]
 5. **大包上限**：实测 51MB 原图包上传被拒、16.8MB 缩略包成功；空间版用 600px/q30 页图缩略，数据页原样，精确取证仍走本地原图。
 6. **门禁守可点性**：加一道门查在线链接数=册数、映射数=册数、无「本地 XX」占位、无残留占位符；把「删一行」「抹掉一条在线链接」纳入造错自证。
 7. **可复现一次点完**：入口脚本支持 `--twice`，连跑两遍比 DB/清单/汇总/两版入口/链接映射 sha，全 SAME 才算收敛。
+8. **在线交付落到真服务器**（坑 205）：含 `<script>` 的自包含成果页，空间预览面板/静态托管一律禁渲染，预览面板只当缩略图用。正式入口 = 构建 dist（页图压缩、原图不动）→ tar 打包 scp → 服务器 systemd 常驻 → Caddy 子路径反代（安全组没放行端口就走 80，别硬开）→ 开 gzip（HTML 可压 93%）→ **从外网 IP 直连逐路径实测**，服务器本机 curl 200 不算数。
+9. **本地入口不许用会话级进程**（坑 207）：`python -m http.server` 后台进程随会话死，两次造成"昨天能看今天打不开"。要给用户随时可看的入口，要么服务器 systemd 常驻，要么给双击即起的启动脚本。
+
+## 在线部署动作清单（江苏2026 实证，2026-12-05）
+
+1. `build_dist.py`：本地生成 dist，页图统一 700px/q40（全量 325.8MB/8003 文件），html 原样拷贝不动一字，附 dist_manifest.json（逐文件 sha256）。
+2. `tar -czf dist.tar.gz -C dist .` → `scp` 上传 → 服务器解包到 `/opt/js2026_web`（8000 个小文件直传极慢，必须打包）。
+3. systemd `js2026-web`（Restart=always + enable，开机自启）；Caddy `:80` 块加 `handle_path /js2026/* { root * /opt/js2026_web; encode zstd gzip; file_server }`，改前备份 Caddyfile。
+4. 验收口径：外网直连（--noproxy）逐路径 200 + 抓回页面验证 `const DATA` 数据完整（子目数/疑点数对台账）+ 27 条链接零死链 + 主站回归 200。gzip 后最大册 674KB/2.6s。
 
 ## 成果回流与悬赏协同（metal 站接单场景）
 
