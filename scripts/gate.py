@@ -204,6 +204,21 @@ gate("门7", "条文字节级回读+印刷页页脚实测", n_rule == N_RULE and
 gate("门9", "P1 官方原版取证", rep["P1"]["fail"] == 0,
      "pass=%d fail=%d skip=%d" % (rep["P1"]["pass"], rep["P1"]["fail"], rep["P1"]["skip"]))
 
+# ---- 门10 系数表单列（库里有 item_coefficients 表才启用；无该表的卷仍是九门） ----
+# 系数表（如超高人工降效系数）不是人材机：有系数的子目三表必须全空；计量单位 % 的子目必须有系数行。
+# 系数漏回人工表 → 人工费合计会把系数当工日加，所以是硬判据。
+_has_coef = con.execute("select count(*) from sqlite_master where type='table' and name='item_coefficients'").fetchone()[0] > 0
+if _has_coef:
+    _cf = {r[0] for r in con.execute("select distinct item_code from item_coefficients")}
+    _cs = set(r[0] for r in con.execute(
+        "select item_code from item_labors union select item_code from item_materials "
+        "union select item_code from item_machines"))
+    _pc = {r[0] for r in con.execute("select item_code from items where trim(unit)='%'")}
+    _n = con.execute("select count(*) from item_coefficients").fetchone()[0]
+    gate("门10", "系数表单列", _n > 0 and not (_cf & _cs) and _pc == _cf,
+         "系数行=%d 子目=%d 混入人材机=%d 单位%%无系数=%d" %
+         (_n, len(_cf), len(_cf & _cs), len(_pc - _cf)))
+
 con.close()
 
 # ---- 门8 基线指纹 ----
@@ -225,7 +240,14 @@ else:
 n_fail = sum(1 for r in results if r[2] == "FAIL")
 print()
 print("=" * 50)
-print("九门结果: %d PASS / %d FAIL" % (len(results) - n_fail, n_fail))
+# 「九门结果: N PASS / M FAIL」是全管道契约句（并库/汇总/验收脚本按原文匹配），措辞不许改。
+# 门10 是专项门，单列一行；退出码按全部门算。
+_nine = [r for r in results if r[0] != "门10"]
+_n9 = sum(1 for r in _nine if r[2] == "FAIL")
+print("九门结果: %d PASS / %d FAIL" % (len(_nine) - _n9, _n9))
+if len(results) != len(_nine):
+    print("门禁结果: %d PASS / %d FAIL（共 %d 门，含门10 系数表单列）" %
+          (len(results) - n_fail, n_fail, len(results)))
 if "--rerun" in sys.argv:
     print("（--rerun 端到端复现由外部编排执行：重跑全链后再次 gate 校验门8）")
 sys.exit(1 if n_fail else 0)
